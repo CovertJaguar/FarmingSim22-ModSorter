@@ -62,4 +62,4 @@ there requires GIANTS' internal mod hash, so that part stays in the game's UI.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
