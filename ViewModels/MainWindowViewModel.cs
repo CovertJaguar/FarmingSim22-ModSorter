@@ -490,6 +490,50 @@ namespace FS22ModSorter.ViewModels
             return _repository.TryMove(entry, enable, out message);
         }
 
+        /// <summary>True while FarmingSimulator2022Game.exe is running (mods may not be moved).</summary>
+        public bool GameRunning
+        {
+            get { return _repository.GameRunning; }
+        }
+
+        /// <summary>The complete mod library, independent of the active filters.</summary>
+        public IReadOnlyList<ModEntry> AllMods
+        {
+            get { return _all; }
+        }
+
+        /// <summary>Rebuilds the visible list from the current filters.</summary>
+        public void Refresh()
+        {
+            ApplyFilter();
+        }
+
+        /// <summary>Selects a row in the visible list so its preview pane loads.</summary>
+        public bool SelectMod(string fileNameOrTitle)
+        {
+            if (string.IsNullOrWhiteSpace(fileNameOrTitle)) return false;
+
+            var item = Mods.FirstOrDefault(m => string.Equals(m.FileName, fileNameOrTitle, StringComparison.OrdinalIgnoreCase))
+                    ?? Mods.FirstOrDefault(m => string.Equals(m.Title, fileNameOrTitle, StringComparison.OrdinalIgnoreCase));
+
+            if (item == null) return false;
+
+            SelectedMod = item;
+            return true;
+        }
+
+        /// <summary>Applies new folder settings (same work as the Settings dialog) and rescans.</summary>
+        public void ApplySettings(AppSettings settings)
+        {
+            if (settings == null) return;
+
+            _settings = settings;
+            _settings.Save();
+            ApplyPaths();
+            RefreshSaves();
+            _ = LoadAsync(true, false);
+        }
+
         private async Task LoadAsync(bool force, bool initial)
         {
             IsBusy = true;

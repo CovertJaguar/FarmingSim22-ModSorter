@@ -9,7 +9,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
     if ($Run) {
-        Start-Process (Join-Path $PSScriptRoot 'bin\Release\net8.0\FS22ModSorter.exe')
+        Start-Process (Join-Path $PSScriptRoot 'bin\Release\net10.0\FS22ModSorter.exe')
     }
 }
 finally {

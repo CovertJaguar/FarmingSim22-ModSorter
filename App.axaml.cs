@@ -1,6 +1,9 @@
+using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using FS22ModSorter.ViewModels;
 using FS22ModSorter.Views;
 
@@ -8,6 +11,11 @@ namespace FS22ModSorter
 {
     public partial class App : Application
     {
+        private ApiServer _apiServer;
+
+        /// <summary>Set to false by --no-api to skip the embedded HTTP server.</summary>
+        public static bool StartApiServer { get; set; } = true;
+
         public override void Initialize()
         {
             AvaloniaXamlLoader.Load(this);
@@ -23,9 +31,31 @@ namespace FS22ModSorter
                 viewModel.SettingsDialog = () => SettingsWindow.ShowAsync(window, viewModel.Settings.Clone());
 
                 desktop.MainWindow = window;
+
+                if (StartApiServer)
+                {
+                    _apiServer = new ApiServer(viewModel);
+                    _ = StartApiAsync(_apiServer, viewModel);
+
+                    desktop.Exit += (_, _) => _apiServer.Stop();
+                }
             }
 
             base.OnFrameworkInitializationCompleted();
+        }
+
+        private static async Task StartApiAsync(ApiServer server, MainWindowViewModel viewModel)
+        {
+            try
+            {
+                await server.StartAsync();
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.UIThread.Post(() =>
+                    viewModel.SetStatus("HTTP API failed to start on " + ApiServer.BaseUrl +
+                                        " (is port 5123 already in use?): " + ex.Message));
+            }
         }
     }
 }

@@ -38,6 +38,8 @@ namespace FS22ModSorter
                 return;
             }
 
+            App.StartApiServer = !args.Any(a => string.Equals(a, "--no-api", StringComparison.OrdinalIgnoreCase));
+
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
 
