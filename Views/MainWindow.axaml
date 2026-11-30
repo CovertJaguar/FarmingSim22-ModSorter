@@ -158,6 +158,22 @@
                      Margin="0,2,0,10"
                      TextWrapping="Wrap"/>
 
+          <TextBlock DockPanel.Dock="Top"
+                     Text="{Binding DependencyText}"
+                     IsVisible="{Binding HasDependencies}"
+                     FontSize="11"
+                     Foreground="#999999"
+                     Margin="0,-6,0,4"
+                     TextWrapping="Wrap"/>
+
+          <TextBlock DockPanel.Dock="Top"
+                     Text="{Binding DependencyWarning}"
+                     IsVisible="{Binding HasDependencyWarning}"
+                     FontSize="11"
+                     Foreground="#FFCF70"
+                     Margin="0,0,0,8"
+                     TextWrapping="Wrap"/>
+
           <Border DockPanel.Dock="Top"
                   Height="200"
                   Background="#14000000"

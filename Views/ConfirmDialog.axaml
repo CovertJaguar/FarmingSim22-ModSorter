@@ -1,0 +1,17 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FS22ModSorter.Views.ConfirmDialog"
+        Title="Confirm"
+        Width="560"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="16" Spacing="14">
+    <TextBlock x:Name="MessageText" TextWrapping="Wrap" LineHeight="19"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="Cancel" Click="OnCancel" Padding="16,4"/>
+      <Button x:Name="SecondaryButton" Click="OnSecondary" Padding="16,4" IsVisible="False"/>
+      <Button x:Name="PrimaryButton" Click="OnPrimary" Padding="16,4"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

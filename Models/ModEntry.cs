@@ -14,6 +14,7 @@ namespace FS22ModSorter
         public string Version { get; set; }
         public string Kind { get; set; }
         public List<string> Categories { get; set; } = new List<string>();
+        public List<string> Dependencies { get; set; } = new List<string>();
         public long SizeBytes { get; set; }
         public DateTime ModifiedUtc { get; set; }
         public string Description { get; set; }

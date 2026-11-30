@@ -47,7 +47,7 @@ namespace FS22ModSorter
         {
             Directory.CreateDirectory(DisabledDir);
 
-            string cachePath = Path.Combine(AppContext.BaseDirectory, "mods_index_v6.json");
+            string cachePath = Path.Combine(AppContext.BaseDirectory, "mods_index_v7.json");
             var cache = new Dictionary<string, ModEntry>(StringComparer.OrdinalIgnoreCase);
             if (!force && File.Exists(cachePath))
             {
@@ -294,6 +294,20 @@ namespace FS22ModSorter
                 if (mapsNode != null && mapsNode.SelectNodes("map") != null && mapsNode.SelectNodes("map").Count > 0)
                 {
                     entry.Kind = "map";
+                }
+
+                var dependencies = doc.SelectNodes("/modDesc/dependencies/dependency");
+                if (dependencies != null)
+                {
+                    foreach (XmlNode dependency in dependencies)
+                    {
+                        string name = dependency.InnerText != null ? dependency.InnerText.Trim() : string.Empty;
+                        if (name.Length > 0 &&
+                            !entry.Dependencies.Contains(name, StringComparer.OrdinalIgnoreCase))
+                        {
+                            entry.Dependencies.Add(name);
+                        }
+                    }
                 }
             }
             catch { }

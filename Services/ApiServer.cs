@@ -157,7 +157,8 @@ namespace FS22ModSorter
                                 giants = m.IsGiants,
                                 m.SizeBytes,
                                 size = m.SizeText,
-                                hasImage = m.HasImage
+                                hasImage = m.HasImage,
+                                dependencies = m.Dependencies
                             })
                         };
                     });
@@ -173,7 +174,11 @@ namespace FS22ModSorter
                 var payload = await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     var mod = FindMod(fileName);
-                    return mod == null ? null : new
+                    if (mod == null) return null;
+
+                    var dependencyStatus = _viewModel.GetDependencyStatus(mod);
+
+                    return new
                     {
                         mod.FileName,
                         mod.FilePath,
@@ -189,7 +194,10 @@ namespace FS22ModSorter
                         size = mod.SizeText,
                         mod.Description,
                         image = mod.ImageEntry,
-                        hasImage = mod.HasImage
+                        hasImage = mod.HasImage,
+                        dependencies = mod.Dependencies,
+                        missingDependencies = dependencyStatus.Missing,
+                        disabledDependencies = dependencyStatus.Disabled
                     };
                 });
 
@@ -247,6 +255,7 @@ namespace FS22ModSorter
             var mods = _viewModel.AllMods;
             var selected = _viewModel.SelectedMod;
             var save = _viewModel.SelectedSave;
+            var selectedDependencyStatus = selected == null ? null : _viewModel.GetDependencyStatus(selected.Model);
 
             return new
             {
@@ -298,6 +307,9 @@ namespace FS22ModSorter
                     selected.Model.SizeText,
                     description = selected.Model.Description,
                     hasImage = selected.Model.HasImage,
+                    dependencies = selected.Model.Dependencies,
+                    missingDependencies = selectedDependencyStatus.Missing,
+                    disabledDependencies = selectedDependencyStatus.Disabled,
                     imageUrl = BaseUrl + "/mods/" + Uri.EscapeDataString(selected.Model.FileName) + "/image"
                 },
                 saves = _viewModel.Saves.Select(s => new
@@ -341,6 +353,26 @@ namespace FS22ModSorter
                     if (targets.Count == 0) return Fail("No matching mods; pass mods[] with zip file names from GET /mods.");
                     if (_viewModel.GameRunning) return Fail("Close Farming Simulator first - FS22 is running.");
 
+                    int dependents = 0;
+
+                    if (!enable)
+                    {
+                        var extra = new List<ModEntry>();
+                        foreach (var mod in targets.ToList())
+                        {
+                            foreach (var dependent in _viewModel.FindEnabledDependents(mod))
+                            {
+                                if (!targets.Contains(dependent) && !extra.Contains(dependent))
+                                {
+                                    extra.Add(dependent);
+                                }
+                            }
+                        }
+
+                        targets.AddRange(extra);
+                        dependents = extra.Count;
+                    }
+
                     int changed = 0, skipped = 0;
                     foreach (var mod in targets)
                     {
@@ -357,9 +389,10 @@ namespace FS22ModSorter
                     }
 
                     _viewModel.Refresh();
-                    string text = string.Format("{0} {1} mod(s){2}.",
+                    string text = string.Format("{0} {1} mod(s){2}{3}.",
                         enable ? "Enabled" : "Disabled", changed,
-                        skipped > 0 ? ", " + skipped + " already " + (enable ? "enabled" : "disabled") : "");
+                        skipped > 0 ? ", " + skipped + " already " + (enable ? "enabled" : "disabled") : "",
+                        dependents > 0 ? ", including " + dependents + " dependent(s)" : "");
                     _viewModel.SetStatus(text);
                     return Done(text);
                 }
@@ -651,6 +684,7 @@ POST /action body (all fields optional; required ones depend on the action)
 
 Actions
   enable | disable            move the listed mods in/out of mods\        mods[]
+                              (disable also disables enabled mods that depend on them)
   select                      select a row; loads image + description      value
   set-search                  set the search box                          value
   set-category                set the category filter ("All categories" clears)   value

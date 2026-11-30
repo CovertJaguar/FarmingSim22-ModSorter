@@ -23,10 +23,17 @@ namespace FS22ModSorter.ViewModels
         private readonly Dictionary<string, Bitmap> _previewCache = new Dictionary<string, Bitmap>();
         private readonly List<string> _previewOrder = new List<string>();
         private int _previewToken;
+        private bool _disablePromptOpen;
 
         public AppSettings Settings { get { return _settings; } }
         public Func<Task<AppSettings>> SettingsDialog { get; set; }
         public Func<string, Task<string>> ProfileNameDialog { get; set; }
+
+        /// <summary>
+        /// Confirmation prompt: title, message, primary button, optional secondary button.
+        /// Returns Cancel when the window is closed.
+        /// </summary>
+        public Func<string, string, string, string, Task<DialogChoice>> ChoiceDialog { get; set; }
 
         public ObservableCollection<string> Profiles { get; } = new ObservableCollection<string>();
 
@@ -104,6 +111,18 @@ namespace FS22ModSorter.ViewModels
 
         [ObservableProperty]
         private string _previewMeta = string.Empty;
+
+        [ObservableProperty]
+        private string _dependencyText = string.Empty;
+
+        [ObservableProperty]
+        private string _dependencyWarning = string.Empty;
+
+        [ObservableProperty]
+        private bool _hasDependencies;
+
+        [ObservableProperty]
+        private bool _hasDependencyWarning;
 
         public MainWindowViewModel()
         {
@@ -241,12 +260,18 @@ namespace FS22ModSorter.ViewModels
             PreviewTitle = "Select a mod";
             ShowPreviewPlaceholder = true;
 
+            DependencyText = string.Empty;
+            DependencyWarning = string.Empty;
+            HasDependencies = false;
+            HasDependencyWarning = false;
+
             if (item == null) return;
 
             var model = item.Model;
 
             PreviewTitle = model.Title ?? model.FileName;
             PreviewMeta = BuildMeta(model);
+            UpdateDependencyInfo(model);
 
             PreviewDescription = string.IsNullOrWhiteSpace(model.Description)
                 ? "No description in modDesc.xml."
@@ -402,6 +427,11 @@ namespace FS22ModSorter.ViewModels
             if (SelectedMod != null && ReferenceEquals(SelectedMod.Model, model))
             {
                 PreviewMeta = BuildMeta(model);
+            }
+
+            if (SelectedMod != null)
+            {
+                UpdateDependencyInfo(SelectedMod.Model);
             }
         }
 
@@ -621,7 +651,215 @@ namespace FS22ModSorter.ViewModels
 
         public bool TrySetEnabled(ModEntry entry, bool enable, out string message)
         {
-            return _repository.TryMove(entry, enable, out message);
+            bool moved = _repository.TryMove(entry, enable, out message);
+
+            if (moved && enable)
+            {
+                var status = GetDependencyStatus(entry);
+                if (!status.IsEmpty)
+                {
+                    message += " — requires " + status.Describe();
+                }
+            }
+
+            return moved;
+        }
+
+        /// <summary>Availability of a mod's declared dependencies in the current library.</summary>
+        public DependencyStatus GetDependencyStatus(ModEntry mod)
+        {
+            var status = new DependencyStatus();
+            if (mod == null || mod.Dependencies == null) return status;
+
+            foreach (string dependency in mod.Dependencies)
+            {
+                var match = FindModByModName(dependency);
+
+                if (match == null) status.Missing.Add(dependency);
+                else if (!match.Enabled) status.Disabled.Add(dependency);
+            }
+
+            return status;
+        }
+
+        private ModEntry FindModByModName(string modName)
+        {
+            return _all.FirstOrDefault(m =>
+                string.Equals(Path.GetFileNameWithoutExtension(m.FileName), modName,
+                              StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void UpdateDependencyInfo(ModEntry model)
+        {
+            DependencyText = string.Empty;
+            DependencyWarning = string.Empty;
+            HasDependencies = false;
+            HasDependencyWarning = false;
+
+            if (model == null || model.Dependencies == null || model.Dependencies.Count == 0) return;
+
+            HasDependencies = true;
+            DependencyText = "Requires: " + string.Join(", ", model.Dependencies);
+
+            var status = GetDependencyStatus(model);
+            if (status.HasIssues)
+            {
+                HasDependencyWarning = true;
+                DependencyWarning = status.Describe();
+            }
+        }
+
+        /// <summary>
+        /// Enabled mods that (transitively) need this mod, so they break when it is disabled.
+        /// </summary>
+        public List<ModEntry> FindEnabledDependents(ModEntry mod)
+        {
+            var result = new List<ModEntry>();
+            if (mod == null) return result;
+
+            var visited = new HashSet<ModEntry> { mod };
+            var queue = new Queue<ModEntry>();
+            queue.Enqueue(mod);
+
+            while (queue.Count > 0)
+            {
+                var current = queue.Dequeue();
+                string modName = Path.GetFileNameWithoutExtension(current.FileName);
+
+                foreach (var candidate in _all)
+                {
+                    if (!candidate.Enabled || visited.Contains(candidate)) continue;
+                    if (candidate.Dependencies == null) continue;
+                    if (!candidate.Dependencies.Any(d =>
+                            string.Equals(d, modName, StringComparison.OrdinalIgnoreCase))) continue;
+
+                    visited.Add(candidate);
+                    result.Add(candidate);
+                    queue.Enqueue(candidate);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>Enabled mods that this mod directly declares as dependencies.</summary>
+        public List<ModEntry> FindEnabledDependencies(ModEntry mod)
+        {
+            var result = new List<ModEntry>();
+            if (mod == null || mod.Dependencies == null) return result;
+
+            foreach (string dependency in mod.Dependencies)
+            {
+                var match = FindModByModName(dependency);
+                if (match != null && match.Enabled && match != mod && !result.Contains(match))
+                {
+                    result.Add(match);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Disables a mod from the UI, asking first about dependent mods (they get disabled with
+        /// it) and about its own dependencies (offer to disable those too).
+        /// </summary>
+        public async Task DisableWithDependentsAsync(ModItemViewModel item)
+        {
+            if (item == null || _disablePromptOpen) return;
+
+            _disablePromptOpen = true;
+            try
+            {
+                await DisableWithDependentsCoreAsync(item);
+            }
+            finally
+            {
+                _disablePromptOpen = false;
+            }
+        }
+
+        private async Task DisableWithDependentsCoreAsync(ModItemViewModel item)
+        {
+            var mod = item.Model;
+            var dependents = FindEnabledDependents(mod);
+            var dependencies = FindEnabledDependencies(mod);
+            bool alsoDisableDependencies = false;
+
+            if (dependents.Count > 0 && ChoiceDialog != null)
+            {
+                string list = string.Join("\n", dependents.Select(d => "   • " + (d.Title ?? d.FileName)));
+                var choice = await ChoiceDialog(
+                    "Disable dependent mods?",
+                    string.Format("\"{0}\" is required by {1} enabled mod(s):\n\n{2}\n\nThey will be disabled as well.",
+                        item.Title, dependents.Count, list),
+                    "Disable all", null);
+
+                if (choice != DialogChoice.Primary)
+                {
+                    item.RefreshEnabledVisual();
+                    return;
+                }
+            }
+
+            if (dependencies.Count > 0 && ChoiceDialog != null)
+            {
+                string list = string.Join("\n", dependencies.Select(d => "   • " + (d.Title ?? d.FileName)));
+                var choice = await ChoiceDialog(
+                    "Disable required mods too?",
+                    string.Format("\"{0}\" requires {1} enabled mod(s):\n\n{2}\n\nDo you also want to disable them?",
+                        item.Title, dependencies.Count, list),
+                    "Disable them too", "Keep them");
+
+                if (choice == DialogChoice.Cancel)
+                {
+                    item.RefreshEnabledVisual();
+                    return;
+                }
+
+                alsoDisableDependencies = choice == DialogChoice.Primary;
+            }
+
+            if (_repository.GameRunning)
+            {
+                item.RefreshEnabledVisual();
+                SetStatus("Close Farming Simulator first — FS22 is running and mods cannot be moved.");
+                return;
+            }
+
+            var targets = new List<ModEntry> { mod };
+            foreach (var dependent in dependents)
+            {
+                if (!targets.Contains(dependent)) targets.Add(dependent);
+            }
+
+            if (alsoDisableDependencies)
+            {
+                foreach (var dependency in dependencies)
+                {
+                    if (!targets.Contains(dependency)) targets.Add(dependency);
+                }
+            }
+
+            int disabled = 0, failed = 0;
+            foreach (var target in targets)
+            {
+                if (!target.Enabled) continue;
+
+                string moveMessage;
+                if (_repository.TryMove(target, false, out moveMessage)) disabled++;
+                else failed++;
+            }
+
+            Refresh();
+
+            var extras = new List<string>();
+            if (dependents.Count > 0) extras.Add(dependents.Count + " dependent");
+            if (alsoDisableDependencies) extras.Add(dependencies.Count + " required");
+            string extraText = extras.Count > 0 ? ", including " + string.Join(" and ", extras) + " mod(s)" : string.Empty;
+
+            SetStatus(string.Format("Disabled {0} mod(s){1}{2}.",
+                disabled, extraText, failed > 0 ? ", " + failed + " failed" : string.Empty));
         }
 
         /// <summary>True while FarmingSimulator2022Game.exe is running (mods may not be moved).</summary>

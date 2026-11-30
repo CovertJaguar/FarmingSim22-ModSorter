@@ -19,6 +19,9 @@ their zips in and out of the game's `mods` folder.
 - **Import a save** (`careerSavegame.xml`) and show which mods it uses, with a
   `Match save` action that enables exactly those
 - **GIANTS mods** filter plus bulk enable/disable, and a **Hide maps** filter
+- **Dependencies**: reads `<dependencies>` from `modDesc.xml`, shows requirements in the preview
+  pane, warns when they are missing or parked, and prompts when disabling a mod that other
+  enabled mods need (they get disabled too) or that needs other mods (offer to disable them)
 - **Profiles**: one dropdown with `New…`, `Save`, `Load` and `Delete`; the profile loaded last
   is remembered across restarts and shown with a `Loaded` badge until the enabled set changes
 - **Settings**: game/profile folder and disabled-mods folder are configurable and persisted

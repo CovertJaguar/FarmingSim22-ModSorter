@@ -28,9 +28,16 @@ namespace FS22ModSorter.ViewModels
             {
                 if (_updating || value == _model.Enabled) return;
 
+                if (!value)
+                {
+                    // Disabling may affect dependent mods; the owner prompts and performs the move.
+                    _ = _owner.DisableWithDependentsAsync(this);
+                    return;
+                }
+
                 _updating = true;
                 string message;
-                _owner.TrySetEnabled(_model, value, out message);
+                _owner.TrySetEnabled(_model, true, out message);
                 _updating = false;
 
                 _owner.SetStatus(message);
@@ -39,6 +46,13 @@ namespace FS22ModSorter.ViewModels
                 OnPropertyChanged(nameof(IsEnabled));
                 OnPropertyChanged(nameof(Subtitle));
             }
+        }
+
+        /// <summary>Restores the checkbox after a cancelled prompt.</summary>
+        public void RefreshEnabledVisual()
+        {
+            OnPropertyChanged(nameof(IsEnabled));
+            OnPropertyChanged(nameof(Subtitle));
         }
     }
 }
