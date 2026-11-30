@@ -17,8 +17,9 @@ their zips in and out of the game's `mods` folder.
 - Checkbox enable/disable: moves zips between the two folders (no deletion)
 - **Import a save** (`careerSavegame.xml`) and show which mods it uses, with a
   `Match save` action that enables exactly those
-- **GIANTS mods** filter plus bulk enable/disable
-- **Profiles**: save the current enabled set under a name, load or delete later
+- **GIANTS mods** filter plus bulk enable/disable, and a **Hide maps** filter
+- **Profiles**: one dropdown with `New…`, `Save`, `Load` and `Delete`; the profile loaded last
+  is remembered across restarts and shown with a `Loaded` badge until the enabled set changes
 - **Settings**: game/profile folder and disabled-mods folder are configurable and persisted
 - **Embedded HTTP API** on `http://127.0.0.1:5123`: inspect state and drive the whole UI
   (filters, selection, enable/disable, saves, profiles, paths) from scripts or local AI
@@ -63,9 +64,9 @@ handled on the Avalonia UI thread, so the window updates exactly as if you click
 | `POST /action` | Run a command (JSON body) |
 
 `POST /action` covers `enable`, `disable`, `select`, `set-search`, `set-category`,
-`set-sort`, `set-hide-giants`, `set-only-in-save`, `import-save`, `match-save`,
-`enable-giants`, `disable-giants`, `save-profile`, `load-profile`, `delete-profile`,
-`rescan` and `set-paths`.
+`set-sort`, `set-hide-giants`, `set-hide-maps`, `set-only-in-save`, `import-save`,
+`match-save`, `enable-giants`, `disable-giants`, `save-profile`, `load-profile`,
+`delete-profile`, `rescan` and `set-paths`.
 
 ```powershell
 curl http://127.0.0.1:5123/state

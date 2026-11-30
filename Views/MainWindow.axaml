@@ -61,6 +61,9 @@
         <CheckBox Content="Hide GIANTS mods"
                   IsChecked="{Binding HideGiants}"
                   VerticalAlignment="Center"/>
+        <CheckBox Content="Hide maps"
+                  IsChecked="{Binding HideMaps}"
+                  VerticalAlignment="Center"/>
         <Button Content="Enable GIANTS"
                 Command="{Binding EnableGiantsCommand}"
                 Padding="12,4"/>
@@ -73,16 +76,41 @@
       </StackPanel>
 
       <StackPanel Orientation="Horizontal" Spacing="8">
-        <TextBox Width="220" Watermark="Profile name" Text="{Binding ProfileName}"/>
-        <Button Content="Save current as profile" Command="{Binding SaveProfileCommand}" Padding="12,4"/>
-        <ComboBox Width="240" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfileName}" PlaceholderText="Profiles..."/>
-        <Button Content="Load" Command="{Binding LoadProfileCommand}" Padding="12,4"/>
-        <Button Content="Delete" Command="{Binding DeleteProfileCommand}" Padding="12,4"/>
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+          <ComboBox ItemsSource="{Binding Profiles}"
+                    SelectedItem="{Binding SelectedProfileName}"
+                    PlaceholderText="Profiles..."
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Center"/>
+          <Button Grid.Column="1" Content="New..." Command="{Binding NewProfileCommand}" Margin="8,0,0,0" Padding="12,4"/>
+          <Button Grid.Column="2" Content="Save" Command="{Binding SaveProfileCommand}" Margin="8,0,0,0" Padding="12,4"
+                  ToolTip.Tip="Overwrite the selected profile with the mods enabled right now"/>
+          <Button Grid.Column="3" Content="Load" Command="{Binding LoadProfileCommand}" Margin="8,0,0,0" Padding="12,4"/>
+          <Button Grid.Column="4" Content="Delete" Command="{Binding DeleteProfileCommand}" Margin="8,0,0,0" Padding="12,4"/>
+          <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Center">
+            <Border IsVisible="{Binding IsProfileLoaded}" Background="#3333A852" CornerRadius="10" Padding="8,2">
+              <TextBlock Text="{Binding ProfileStatusText}" FontSize="11" Foreground="#7FE39A"/>
+            </Border>
+            <Border IsVisible="{Binding IsProfileModified}" Background="#33FFB020" CornerRadius="10" Padding="8,2">
+              <TextBlock Text="{Binding ProfileStatusText}" FontSize="11" Foreground="#FFCF70"/>
+            </Border>
+          </StackPanel>
+        </Grid>
       </StackPanel>
     </StackPanel>
 
     <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="8,4" Background="#1AFFFFFF" CornerRadius="4">
-      <TextBlock Text="{Binding StatusText}" Foreground="#CCCCCC" FontSize="12"/>
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{Binding StatusText}"
+                   Foreground="#CCCCCC"
+                   FontSize="12"
+                   TextTrimming="CharacterEllipsis"/>
+        <TextBlock Grid.Column="1"
+                   Text="{Binding ListSummary}"
+                   Foreground="#9CC4FF"
+                   FontSize="12"
+                   Margin="12,0,0,0"/>
+      </Grid>
     </Border>
 
     <Grid ColumnDefinitions="*,330">

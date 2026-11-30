@@ -262,7 +262,9 @@ namespace FS22ModSorter
                     total = mods.Count,
                     enabled = mods.Count(m => m.Enabled),
                     disabled = mods.Count(m => !m.Enabled),
-                    visible = _viewModel.Mods.Count
+                    visible = _viewModel.Mods.Count,
+                    visibleEnabled = _viewModel.Mods.Count(m => m.Model.Enabled),
+                    visibleDisabled = _viewModel.Mods.Count(m => !m.Model.Enabled)
                 },
                 filters = new
                 {
@@ -270,7 +272,8 @@ namespace FS22ModSorter
                     category = _viewModel.SelectedCategory,
                     sort = _viewModel.SelectedSort,
                     onlyInSave = _viewModel.OnlyInSave,
-                    hideGiants = _viewModel.HideGiants
+                    hideGiants = _viewModel.HideGiants,
+                    hideMaps = _viewModel.HideMaps
                 },
                 categories = _viewModel.Categories,
                 sortOptions = _viewModel.SortOptions,
@@ -306,6 +309,13 @@ namespace FS22ModSorter
                     modCount = s.ModCount
                 }),
                 profiles = _viewModel.Profiles,
+                loadedProfile = new
+                {
+                    name = _viewModel.Settings.LastProfile,
+                    loaded = _viewModel.IsProfileLoaded,
+                    changedSinceLoad = _viewModel.IsProfileModified,
+                    label = _viewModel.ProfileStatusText
+                },
                 settings = new
                 {
                     gameFolder = _viewModel.Settings.GameFolder,
@@ -399,16 +409,21 @@ namespace FS22ModSorter
                 }
 
                 case "set-hide-giants":
+                case "set-hide-maps":
                 case "set-only-in-save":
                 {
                     bool? flag = ParseBool(request.Value);
                     if (!flag.HasValue) return Fail("value must be true or false.");
 
                     if (action == "set-hide-giants") _viewModel.HideGiants = flag.Value;
+                    else if (action == "set-hide-maps") _viewModel.HideMaps = flag.Value;
                     else _viewModel.OnlyInSave = flag.Value;
 
-                    return Done((action == "set-hide-giants" ? "Hide GIANTS" : "Only in save") +
-                                " set to " + (flag.Value ? "true" : "false") + ".");
+                    string label = action == "set-hide-giants" ? "Hide GIANTS"
+                                 : action == "set-hide-maps" ? "Hide maps"
+                                 : "Only in save";
+
+                    return Done(label + " set to " + (flag.Value ? "true" : "false") + ".");
                 }
 
                 case "import-save":
@@ -445,22 +460,25 @@ namespace FS22ModSorter
                 case "save-profile":
                 {
                     if (string.IsNullOrWhiteSpace(request.ProfileName)) return Fail("profileName is required.");
-                    _viewModel.ProfileName = request.ProfileName.Trim();
-                    _viewModel.SaveProfileCommand.Execute(null);
-                    return Done(_viewModel.StatusText);
+                    string message;
+                    if (!_viewModel.SaveProfileAs(request.ProfileName, out message)) return Fail(message);
+                    return Done(message);
                 }
 
                 case "load-profile":
                 case "delete-profile":
                 {
                     if (string.IsNullOrWhiteSpace(request.ProfileName)) return Fail("profileName is required.");
-                    if (_viewModel.GameRunning) return Fail("Close Farming Simulator first - FS22 is running.");
+                    if (action == "load-profile" && _viewModel.GameRunning)
+                        return Fail("Close Farming Simulator first - FS22 is running.");
 
-                    _viewModel.SelectedProfileName = request.ProfileName.Trim();
-                    if (action == "load-profile") _viewModel.LoadProfileCommand.Execute(null);
-                    else _viewModel.DeleteProfileCommand.Execute(null);
+                    string message;
+                    bool ok = action == "load-profile"
+                        ? _viewModel.LoadProfileByName(request.ProfileName, out message)
+                        : _viewModel.DeleteProfileByName(request.ProfileName, out message);
 
-                    return Done(_viewModel.StatusText);
+                    if (!ok) return Fail(message);
+                    return Done(message);
                 }
 
                 case "rescan":
@@ -513,7 +531,9 @@ namespace FS22ModSorter
                 total = mods.Count,
                 enabled = mods.Count(m => m.Enabled),
                 disabled = mods.Count(m => !m.Enabled),
-                visible = _viewModel.Mods.Count
+                visible = _viewModel.Mods.Count,
+                visibleEnabled = _viewModel.Mods.Count(m => m.Model.Enabled),
+                visibleDisabled = _viewModel.Mods.Count(m => !m.Model.Enabled)
             };
         }
 
@@ -637,6 +657,7 @@ Actions
   set-sort                    Title | Category | Save first | Enabled first |
                               Disabled first | Size                       value
   set-hide-giants             hide/show GIANTS-authored mods              value = true|false
+  set-hide-maps               hide/show map mods                           value = true|false
   set-only-in-save            list only mods used by the imported save    value = true|false
   import-save                 mark the mods used by a save game           saveName
   match-save                  enable exactly that save's mods, park the rest   saveName

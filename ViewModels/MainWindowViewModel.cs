@@ -26,14 +26,21 @@ namespace FS22ModSorter.ViewModels
 
         public AppSettings Settings { get { return _settings; } }
         public Func<Task<AppSettings>> SettingsDialog { get; set; }
+        public Func<string, Task<string>> ProfileNameDialog { get; set; }
 
         public ObservableCollection<string> Profiles { get; } = new ObservableCollection<string>();
 
         [ObservableProperty]
-        private string _profileName = string.Empty;
+        private string _selectedProfileName;
 
         [ObservableProperty]
-        private string _selectedProfileName;
+        private string _profileStatusText = string.Empty;
+
+        [ObservableProperty]
+        private bool _isProfileLoaded;
+
+        [ObservableProperty]
+        private bool _isProfileModified;
 
         public ObservableCollection<ModItemViewModel> Mods { get; } = new ObservableCollection<ModItemViewModel>();
         public ObservableCollection<string> Categories { get; } = new ObservableCollection<string>();
@@ -54,6 +61,9 @@ namespace FS22ModSorter.ViewModels
         private string _statusText = "Starting...";
 
         [ObservableProperty]
+        private string _listSummary = string.Empty;
+
+        [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(MatchSaveCommand))]
         private bool _isBusy;
 
@@ -62,6 +72,9 @@ namespace FS22ModSorter.ViewModels
 
         [ObservableProperty]
         private bool _hideGiants;
+
+        [ObservableProperty]
+        private bool _hideMaps;
 
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(MatchSaveCommand))]
@@ -100,8 +113,57 @@ namespace FS22ModSorter.ViewModels
             ApplyPaths();
             RefreshSaves();
             RefreshProfileNames();
+            RestoreLastProfile();
 
             _ = LoadAsync(false, true);
+        }
+
+        private ModProfile FindProfile(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return null;
+
+            return _profiles.FirstOrDefault(p => string.Equals(p.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void RestoreLastProfile()
+        {
+            string last = _settings.LastProfile;
+            if (string.IsNullOrWhiteSpace(last)) return;
+
+            var profile = FindProfile(last);
+            if (profile == null)
+            {
+                _settings.LastProfile = null;
+                _settings.Save();
+                return;
+            }
+
+            SelectedProfileName = profile.Name;
+        }
+
+        /// <summary>
+        /// Compares the currently enabled mods with the last loaded profile so the UI can say
+        /// whether that profile is still in effect.
+        /// </summary>
+        private void UpdateProfileStatus()
+        {
+            var profile = FindProfile(_settings.LastProfile);
+
+            if (profile == null)
+            {
+                ProfileStatusText = string.Empty;
+                IsProfileLoaded = false;
+                IsProfileModified = false;
+                return;
+            }
+
+            var files = new HashSet<string>(profile.Files ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            var enabled = _all.Where(m => m.Enabled).ToList();
+            bool same = enabled.Count == files.Count && enabled.All(m => files.Contains(m.FileName));
+
+            IsProfileLoaded = same;
+            IsProfileModified = !same;
+            ProfileStatusText = (same ? "Loaded: " : "Changed since load: ") + profile.Name;
         }
 
         private void RefreshProfileNames()
@@ -136,6 +198,7 @@ namespace FS22ModSorter.ViewModels
             var result = await SettingsDialog();
             if (result == null) return;
 
+            result.LastProfile = _settings.LastProfile;
             _settings = result;
             _settings.Save();
             ApplyPaths();
@@ -154,6 +217,8 @@ namespace FS22ModSorter.ViewModels
         partial void OnOnlyInSaveChanged(bool value) { ApplyFilter(); }
 
         partial void OnHideGiantsChanged(bool value) { ApplyFilter(); }
+
+        partial void OnHideMapsChanged(bool value) { ApplyFilter(); }
 
         partial void OnSelectedSaveChanged(SaveInfo value)
         {
@@ -326,6 +391,12 @@ namespace FS22ModSorter.ViewModels
             StatusText = message;
         }
 
+        /// <summary>Recomputes the "Showing X of Y, N enabled" status-bar summary.</summary>
+        public void RefreshListSummary()
+        {
+            UpdateListSummary();
+        }
+
         public void NotifyModStateChanged(ModEntry model)
         {
             if (SelectedMod != null && ReferenceEquals(SelectedMod.Model, model))
@@ -359,13 +430,38 @@ namespace FS22ModSorter.ViewModels
         }
 
         [RelayCommand]
+        private async Task NewProfile()
+        {
+            if (ProfileNameDialog == null) return;
+
+            string suggested = "Profile " + (_profiles.Count + 1);
+            string name = await ProfileNameDialog(suggested);
+            if (string.IsNullOrWhiteSpace(name)) return;
+
+            string message;
+            if (!SaveProfileAs(name, out message)) StatusText = message;
+        }
+
+        [RelayCommand]
         private void SaveProfile()
         {
-            string name = (ProfileName ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(SelectedProfileName))
+            {
+                StatusText = "Select a profile first, or use New... to create one.";
+                return;
+            }
+
+            string message;
+            if (!SaveProfileAs(SelectedProfileName, out message)) StatusText = message;
+        }
+
+        public bool SaveProfileAs(string name, out string message)
+        {
+            name = (name ?? string.Empty).Trim();
             if (name.Length == 0)
             {
-                StatusText = "Type a profile name first.";
-                return;
+                message = "A profile name is required.";
+                return false;
             }
 
             var files = _all.Where(m => m.Enabled)
@@ -373,7 +469,7 @@ namespace FS22ModSorter.ViewModels
                             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                             .ToList();
 
-            var existing = _profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            var existing = FindProfile(name);
             if (existing == null)
             {
                 existing = new ModProfile { Name = name };
@@ -386,7 +482,14 @@ namespace FS22ModSorter.ViewModels
             ProfileStore.Save(_profiles);
             RefreshProfileNames();
             SelectedProfileName = existing.Name;
-            StatusText = string.Format("Saved profile \"{0}\" with {1} enabled mods.", existing.Name, files.Count);
+
+            _settings.LastProfile = existing.Name;
+            _settings.Save();
+            UpdateProfileStatus();
+
+            StatusText = message = string.Format("Saved profile \"{0}\" with {1} enabled mods.",
+                existing.Name, files.Count);
+            return true;
         }
 
         [RelayCommand]
@@ -394,47 +497,31 @@ namespace FS22ModSorter.ViewModels
         {
             if (string.IsNullOrEmpty(SelectedProfileName))
             {
-                StatusText = "Choose a profile first.";
+                StatusText = "Select a profile first.";
                 return;
             }
 
-            var profile = _profiles.FirstOrDefault(p => string.Equals(p.Name, SelectedProfileName, StringComparison.OrdinalIgnoreCase));
+            string message;
+            if (!LoadProfileByName(SelectedProfileName, out message)) StatusText = message;
+        }
+
+        public bool LoadProfileByName(string name, out string message)
+        {
+            var profile = FindProfile(name);
             if (profile == null)
             {
-                StatusText = "Profile not found.";
-                return;
+                message = "Profile not found.";
+                return false;
             }
 
-            ApplyModSet(new HashSet<string>(profile.Files, StringComparer.OrdinalIgnoreCase), "profile \"" + profile.Name + "\"");
-        }
-
-        [RelayCommand]
-        private void DeleteProfile()
-        {
-            if (string.IsNullOrEmpty(SelectedProfileName))
-            {
-                StatusText = "Choose a profile first.";
-                return;
-            }
-
-            var profile = _profiles.FirstOrDefault(p => string.Equals(p.Name, SelectedProfileName, StringComparison.OrdinalIgnoreCase));
-            if (profile == null) return;
-
-            _profiles.Remove(profile);
-            ProfileStore.Save(_profiles);
-            RefreshProfileNames();
-            SelectedProfileName = null;
-            StatusText = "Deleted profile \"" + profile.Name + "\".";
-        }
-
-        private void ApplyModSet(HashSet<string> files, string label)
-        {
             if (_repository.GameRunning)
             {
-                StatusText = "Close Farming Simulator first — FS22 is running and mods cannot be moved.";
-                return;
+                message = "Close Farming Simulator first — FS22 is running and mods cannot be moved.";
+                StatusText = message;
+                return false;
             }
 
+            var files = new HashSet<string>(profile.Files ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             int enabled = 0, disabled = 0, failed = 0;
 
             foreach (var mod in _all)
@@ -442,8 +529,8 @@ namespace FS22ModSorter.ViewModels
                 bool desired = files.Contains(mod.FileName);
                 if (desired == mod.Enabled) continue;
 
-                string message;
-                if (_repository.TryMove(mod, desired, out message))
+                string moveMessage;
+                if (_repository.TryMove(mod, desired, out moveMessage))
                 {
                     if (desired) enabled++; else disabled++;
                 }
@@ -456,11 +543,58 @@ namespace FS22ModSorter.ViewModels
             int present = _all.Count(m => files.Contains(m.FileName));
             int missing = files.Count - present;
 
+            _settings.LastProfile = profile.Name;
+            _settings.Save();
+
             ApplyFilter();
-            StatusText = string.Format("Loaded {0}: enabled {1}, disabled {2}{3}{4}.",
-                label, enabled, disabled,
+            StatusText = message = string.Format("Loaded profile \"{0}\": enabled {1}, disabled {2}{3}{4}.",
+                profile.Name, enabled, disabled,
                 missing > 0 ? ", " + missing + " missing" : string.Empty,
                 failed > 0 ? ", " + failed + " failed" : string.Empty);
+
+            return true;
+        }
+
+        [RelayCommand]
+        private void DeleteProfile()
+        {
+            if (string.IsNullOrEmpty(SelectedProfileName))
+            {
+                StatusText = "Select a profile first.";
+                return;
+            }
+
+            string message;
+            if (!DeleteProfileByName(SelectedProfileName, out message)) StatusText = message;
+        }
+
+        public bool DeleteProfileByName(string name, out string message)
+        {
+            var profile = FindProfile(name);
+            if (profile == null)
+            {
+                message = "Profile not found.";
+                return false;
+            }
+
+            _profiles.Remove(profile);
+            ProfileStore.Save(_profiles);
+            RefreshProfileNames();
+
+            if (string.Equals(SelectedProfileName, profile.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                SelectedProfileName = null;
+            }
+
+            if (string.Equals(_settings.LastProfile, profile.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.LastProfile = null;
+                _settings.Save();
+            }
+
+            UpdateProfileStatus();
+            StatusText = message = "Deleted profile \"" + profile.Name + "\".";
+            return true;
         }
 
         private void SetGiants(bool enable)
@@ -527,6 +661,7 @@ namespace FS22ModSorter.ViewModels
         {
             if (settings == null) return;
 
+            settings.LastProfile = _settings.LastProfile;
             _settings = settings;
             _settings.Save();
             ApplyPaths();
@@ -566,9 +701,7 @@ namespace FS22ModSorter.ViewModels
             ApplyFilter();
 
             IsBusy = false;
-            StatusText = string.Format("{0} mods ({1} enabled, {2} disabled) — {3}",
-                _all.Count, _all.Count(m => m.Enabled), _all.Count(m => !m.Enabled),
-                fromCache ? "loaded from cache" : "scanned");
+            StatusText = fromCache ? "Ready — loaded from cache" : "Ready — scanned mods folder";
         }
 
         private void ApplyFilter()
@@ -595,6 +728,11 @@ namespace FS22ModSorter.ViewModels
             if (HideGiants)
             {
                 query = query.Where(m => !m.IsGiants);
+            }
+
+            if (HideMaps)
+            {
+                query = query.Where(m => !m.IsMap);
             }
 
             switch (SelectedSort)
@@ -626,7 +764,18 @@ namespace FS22ModSorter.ViewModels
                 Mods.Add(new ModItemViewModel(mod, this));
             }
 
-            StatusText = string.Format("Showing {0} of {1} mods", Mods.Count, _all.Count);
+            UpdateListSummary();
+        }
+
+        private void UpdateListSummary()
+        {
+            int shown = Mods.Count;
+            int enabled = Mods.Count(m => m.Model.Enabled);
+
+            ListSummary = string.Format("Showing {0} of {1} · {2} enabled · {3} disabled",
+                shown, _all.Count, enabled, shown - enabled);
+
+            UpdateProfileStatus();
         }
     }
 }

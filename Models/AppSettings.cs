@@ -10,6 +10,9 @@ namespace FS22ModSorter
         public string GameFolder { get; set; } = @"Q:\Games\FarmingSimulator2022";
         public string DisabledModsFolder { get; set; } = @"Q:\Games\FarmingSimulator2022\mods_disabled";
 
+        /// <summary>Name of the profile that was last loaded, shown in the UI after a restart.</summary>
+        public string LastProfile { get; set; }
+
         [JsonIgnore]
         public string ModsFolder
         {
@@ -67,7 +70,8 @@ namespace FS22ModSorter
             return new AppSettings
             {
                 GameFolder = GameFolder,
-                DisabledModsFolder = DisabledModsFolder
+                DisabledModsFolder = DisabledModsFolder,
+                LastProfile = LastProfile
             };
         }
     }

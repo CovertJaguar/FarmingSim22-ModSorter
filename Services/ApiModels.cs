@@ -10,8 +10,9 @@ namespace FS22ModSorter
     public sealed class ApiActionRequest
     {
         [Description("Action to run: enable, disable, select, set-search, set-category, set-sort, " +
-                     "set-hide-giants, set-only-in-save, import-save, match-save, enable-giants, " +
-                     "disable-giants, save-profile, load-profile, delete-profile, rescan, set-paths.")]
+                     "set-hide-giants, set-hide-maps, set-only-in-save, import-save, match-save, " +
+                     "enable-giants, disable-giants, save-profile, load-profile, delete-profile, " +
+                     "rescan, set-paths.")]
         public string Action { get; set; }
 
         [Description("Mod zip file names (see GET /mods) for enable/disable. Names are matched " +

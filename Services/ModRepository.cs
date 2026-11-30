@@ -65,14 +65,27 @@ namespace FS22ModSorter
             var result = new List<ModEntry>();
             int scanned = 0, reused = 0;
 
-            var files = new List<string>();
-            files.AddRange(Directory.GetFiles(ModsDir, "*.zip", SearchOption.TopDirectoryOnly));
-            files.AddRange(Directory.GetFiles(DisabledDir, "*.zip", SearchOption.TopDirectoryOnly));
-
-            foreach (string path in files)
+            // Build the list from each folder explicitly. Do not infer the folder from a path
+            // prefix: "mods_disabled" starts with "mods", which would mark parked zips as enabled.
+            var files = new List<(string Path, bool Enabled)>();
+            foreach (string path in Directory.GetFiles(ModsDir, "*.zip", SearchOption.TopDirectoryOnly))
             {
+                files.Add((path, true));
+            }
+
+            if (Directory.Exists(DisabledDir))
+            {
+                foreach (string path in Directory.GetFiles(DisabledDir, "*.zip", SearchOption.TopDirectoryOnly))
+                {
+                    files.Add((path, false));
+                }
+            }
+
+            foreach (var file in files)
+            {
+                string path = file.Path;
+                bool enabled = file.Enabled;
                 string name = Path.GetFileName(path);
-                bool enabled = path.StartsWith(ModsDir, StringComparison.OrdinalIgnoreCase);
                 var fi = new FileInfo(path);
 
                 ModEntry entry;

@@ -29,6 +29,8 @@ namespace FS22ModSorter
                 var window = new MainWindow { DataContext = viewModel };
 
                 viewModel.SettingsDialog = () => SettingsWindow.ShowAsync(window, viewModel.Settings.Clone());
+                viewModel.ProfileNameDialog = suggested => InputDialog.ShowAsync(window, "New profile",
+                    "Name for the new profile. The mods enabled right now are saved under it.", suggested);
 
                 desktop.MainWindow = window;
 

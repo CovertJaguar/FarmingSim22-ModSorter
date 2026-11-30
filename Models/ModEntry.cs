@@ -39,6 +39,16 @@ namespace FS22ModSorter
         }
 
         [JsonIgnore]
+        public bool IsMap
+        {
+            get
+            {
+                return !string.IsNullOrEmpty(Kind) &&
+                       Kind.Equals("map", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        [JsonIgnore]
         public string CategoryLabel
         {
             get
