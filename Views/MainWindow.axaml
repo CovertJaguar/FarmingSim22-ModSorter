@@ -85,26 +85,85 @@
       <TextBlock Text="{Binding StatusText}" Foreground="#CCCCCC" FontSize="12"/>
     </Border>
 
-    <ListBox ItemsSource="{Binding Mods}" Background="Transparent">
-      <ListBox.ItemTemplate>
-        <DataTemplate x:DataType="vm:ModItemViewModel">
-          <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,4">
-            <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center"/>
-            <StackPanel Grid.Column="1" Margin="8,0,12,0" VerticalAlignment="Center">
-              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#999999" TextTrimming="CharacterEllipsis"/>
-            </StackPanel>
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Border IsVisible="{Binding InSave}" Background="#3333A852" CornerRadius="10" Padding="8,2">
-                <TextBlock Text="IN SAVE" FontSize="10" Foreground="#7FE39A"/>
-              </Border>
-              <Border Background="#332E7DFF" CornerRadius="10" Padding="8,2">
-                <TextBlock Text="{Binding CategoryLabel}" FontSize="11" Foreground="#9CC4FF"/>
-              </Border>
-            </StackPanel>
-          </Grid>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+    <Grid ColumnDefinitions="*,330">
+      <ListBox ItemsSource="{Binding Mods}"
+               SelectedItem="{Binding SelectedMod, Mode=TwoWay}"
+               Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ModItemViewModel">
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,4">
+              <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" Margin="8,0,12,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#999999" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Border IsVisible="{Binding InSave}" Background="#3333A852" CornerRadius="10" Padding="8,2">
+                  <TextBlock Text="IN SAVE" FontSize="10" Foreground="#7FE39A"/>
+                </Border>
+                <Border Background="#332E7DFF" CornerRadius="10" Padding="8,2">
+                  <TextBlock Text="{Binding CategoryLabel}" FontSize="11" Foreground="#9CC4FF"/>
+                </Border>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <Border Grid.Column="1"
+              Margin="10,0,0,0"
+              Background="#0DFFFFFF"
+              BorderBrush="#22FFFFFF"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="12">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top"
+                     Text="{Binding PreviewTitle}"
+                     FontSize="16"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap"/>
+          <TextBlock DockPanel.Dock="Top"
+                     Text="{Binding PreviewMeta}"
+                     FontSize="11"
+                     Foreground="#999999"
+                     Margin="0,2,0,10"
+                     TextWrapping="Wrap"/>
+
+          <Border DockPanel.Dock="Top"
+                  Height="200"
+                  Background="#14000000"
+                  CornerRadius="4"
+                  Margin="0,0,0,10">
+            <Grid>
+              <Image Source="{Binding PreviewImage}"
+                     Stretch="Uniform"
+                     Margin="4"/>
+              <TextBlock Text="Loading preview..."
+                        IsVisible="{Binding PreviewLoading}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Foreground="#888888"/>
+              <TextBlock Text="No preview image"
+                        IsVisible="{Binding ShowPreviewPlaceholder}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Foreground="#666666"/>
+            </Grid>
+          </Border>
+
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <TextBlock Text="{Binding PreviewDescription}"
+                       FontSize="12"
+                       Foreground="#CCCCCC"
+                       TextWrapping="Wrap"
+                       Margin="0,0,10,0"
+                       LineHeight="18"/>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+    </Grid>
   </DockPanel>
 </Window>

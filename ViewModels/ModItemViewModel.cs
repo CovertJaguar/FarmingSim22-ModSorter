@@ -34,6 +34,7 @@ namespace FS22ModSorter.ViewModels
                 _updating = false;
 
                 _owner.SetStatus(message);
+                _owner.NotifyModStateChanged(_model);
                 OnPropertyChanged(nameof(IsEnabled));
                 OnPropertyChanged(nameof(Subtitle));
             }

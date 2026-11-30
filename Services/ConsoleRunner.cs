@@ -5,6 +5,72 @@ namespace FS22ModSorter
 {
     public static class ConsoleRunner
     {
+        public static void RunImageTest(string[] args)
+        {
+            int index = Array.FindIndex(args, a => string.Equals(a, "--image", StringComparison.OrdinalIgnoreCase));
+            if (index < 0 || index + 1 >= args.Length)
+            {
+                Console.WriteLine("usage: --image <mod zip> [more zips...]");
+                return;
+            }
+
+            string outDir = System.IO.Path.Combine(AppContext.BaseDirectory, "previews");
+            System.IO.Directory.CreateDirectory(outDir);
+
+            foreach (string path in args.Skip(index + 1).Where(a => !a.StartsWith("--")))
+            {
+                string name = System.IO.Path.GetFileNameWithoutExtension(path);
+
+                ModEntry entry = null;
+                try
+                {
+                    var method = typeof(ModRepository).GetMethod("ReadMod",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                    entry = (ModEntry)method.Invoke(null, new object[] { path, true });
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine(name + ": scan failed: " + ex.Message);
+                    continue;
+                }
+
+                if (entry == null || string.IsNullOrEmpty(entry.ImageEntry))
+                {
+                    Console.WriteLine(name + ": no image entry");
+                    continue;
+                }
+
+                byte[] data = ImagePreview.ExtractEntry(path, entry.ImageEntry);
+                if (data == null)
+                {
+                    Console.WriteLine(name + ": could not extract " + entry.ImageEntry);
+                    continue;
+                }
+
+                byte[] rgba;
+                int w, h;
+                if (!DdsDecoder.TryDecode(data, out rgba, out w, out h))
+                {
+                    Console.WriteLine(name + ": not a decodable DDS (" + entry.ImageEntry + ", " + data.Length + " bytes)");
+                    continue;
+                }
+
+                if (w > 1024 || h > 1024)
+                {
+                    double scale = Math.Min(1024.0 / w, 1024.0 / h);
+                    int nw = Math.Max(1, (int)(w * scale));
+                    int nh = Math.Max(1, (int)(h * scale));
+                    rgba = ImagePreview.Downscale(rgba, w, h, nw, nh);
+                    w = nw;
+                    h = nh;
+                }
+
+                string outPath = System.IO.Path.Combine(outDir, name + ".bmp");
+                DdsDecoder.WriteBmp(outPath, rgba, w, h);
+                Console.WriteLine(name + ": " + entry.ImageEntry + " -> " + w + "x" + h + " -> " + outPath);
+            }
+        }
+
         public static void RunScan(string[] args)
         {
             string logPath = System.IO.Path.Combine(AppContext.BaseDirectory, "scan.log");

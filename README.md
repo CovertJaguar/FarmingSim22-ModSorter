@@ -10,8 +10,10 @@ their zips in and out of the game's `mods` folder.
 - Scans `mods\` and a disabled-mods folder (default `mods_disabled\`)
 - Reads `modDesc.xml` for title/author/version and the mod's store XMLs for `<category>`
   (tractors, trailers, sheds, productionPoints, …), plus map/script detection
-- Fast: ~1000 mods indexed in about a second; cached in `mods_index.json`
+- Fast: ~1000 mods indexed in about a second; cached next to the executable
 - Search, category filter, sorting (title, category, size, enabled state, save membership)
+- **Preview pane**: the mod's shop image (or mod icon) plus its `modDesc.xml` description
+  for the selected row; DDS images (BC1–BC7) are decoded in-process, no external tools
 - Checkbox enable/disable: moves zips between the two folders (no deletion)
 - **Import a save** (`careerSavegame.xml`) and show which mods it uses, with a
   `Match save` action that enables exactly those
@@ -34,8 +36,9 @@ dotnet build -c Release
 Console helpers:
 
 ```powershell
-.\bin\Release\net8.0\FS22ModSorter.exe --scan     # rescan and print category stats to scan.log
-.\bin\Release\net8.0\FS22ModSorter.exe --saves    # list saves and mod coverage to saves.log
+.\bin\Release\net8.0\FS22ModSorter.exe --scan        # rescan and print category stats to scan.log
+.\bin\Release\net8.0\FS22ModSorter.exe --saves       # list saves and mod coverage to saves.log
+.\bin\Release\net8.0\FS22ModSorter.exe --image X.zip # decode a mod's image to previews\X.bmp
 ```
 
 ## How enabling/disabling works
@@ -58,7 +61,7 @@ there requires GIANTS' internal mod hash, so that part stays in the game's UI.
 
 - Settings: `%LOCALAPPDATA%\FS22ModSorter\settings.json`
 - Profiles: `%LOCALAPPDATA%\FS22ModSorter\profiles.json`
-- Index cache: `mods_index.json` next to the executable
+- Index cache: `mods_index_v3.json` next to the executable
 
 ## License
 

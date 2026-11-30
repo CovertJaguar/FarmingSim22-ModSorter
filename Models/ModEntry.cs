@@ -16,6 +16,14 @@ namespace FS22ModSorter
         public List<string> Categories { get; set; } = new List<string>();
         public long SizeBytes { get; set; }
         public DateTime ModifiedUtc { get; set; }
+        public string Description { get; set; }
+        public string ImageEntry { get; set; }
+
+        [JsonIgnore]
+        public bool HasImage
+        {
+            get { return !string.IsNullOrEmpty(ImageEntry); }
+        }
 
         [JsonIgnore]
         public bool InSave { get; set; }

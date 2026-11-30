@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -19,6 +20,9 @@ namespace FS22ModSorter.ViewModels
         private AppSettings _settings;
         private List<ModEntry> _all = new List<ModEntry>();
         private List<ModProfile> _profiles = new List<ModProfile>();
+        private readonly Dictionary<string, Bitmap> _previewCache = new Dictionary<string, Bitmap>();
+        private readonly List<string> _previewOrder = new List<string>();
+        private int _previewToken;
 
         public AppSettings Settings { get { return _settings; } }
         public Func<Task<AppSettings>> SettingsDialog { get; set; }
@@ -66,6 +70,27 @@ namespace FS22ModSorter.ViewModels
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(MatchSaveCommand))]
         private SaveInfo _selectedSave;
+
+        [ObservableProperty]
+        private ModItemViewModel _selectedMod;
+
+        [ObservableProperty]
+        private Bitmap _previewImage;
+
+        [ObservableProperty]
+        private bool _previewLoading;
+
+        [ObservableProperty]
+        private bool _showPreviewPlaceholder = true;
+
+        [ObservableProperty]
+        private string _previewDescription = string.Empty;
+
+        [ObservableProperty]
+        private string _previewTitle = "Select a mod";
+
+        [ObservableProperty]
+        private string _previewMeta = string.Empty;
 
         public MainWindowViewModel()
         {
@@ -133,6 +158,101 @@ namespace FS22ModSorter.ViewModels
         partial void OnSelectedSaveChanged(SaveInfo value)
         {
             if (OnlyInSave) ApplyFilter();
+        }
+
+        partial void OnSelectedModChanged(ModItemViewModel value)
+        {
+            _ = LoadPreviewAsync(value);
+        }
+
+        private async Task LoadPreviewAsync(ModItemViewModel item)
+        {
+            int token = ++_previewToken;
+
+            PreviewImage = null;
+            PreviewLoading = false;
+            PreviewDescription = string.Empty;
+            PreviewMeta = string.Empty;
+            PreviewTitle = "Select a mod";
+            ShowPreviewPlaceholder = true;
+
+            if (item == null) return;
+
+            var model = item.Model;
+
+            PreviewTitle = model.Title ?? model.FileName;
+            PreviewMeta = BuildMeta(model);
+
+            PreviewDescription = string.IsNullOrWhiteSpace(model.Description)
+                ? "No description in modDesc.xml."
+                : model.Description.Trim();
+
+            if (!model.HasImage || !File.Exists(model.FilePath)) return;
+
+            string key = model.FilePath + "|" + model.ImageEntry;
+            Bitmap cached;
+            if (_previewCache.TryGetValue(key, out cached))
+            {
+                PreviewImage = cached;
+                ShowPreviewPlaceholder = false;
+                return;
+            }
+
+            PreviewLoading = true;
+            ShowPreviewPlaceholder = false;
+
+            string path = model.FilePath;
+            string entry = model.ImageEntry;
+
+            byte[] data = null;
+            await Task.Run(() => { data = ImagePreview.ExtractEntry(path, entry); });
+
+            if (token != _previewToken) return;
+
+            if (data == null)
+            {
+                PreviewLoading = false;
+                ShowPreviewPlaceholder = true;
+                return;
+            }
+
+            Bitmap bitmap = null;
+            try
+            {
+                bitmap = ImagePreview.ToBitmap(data, entry);
+            }
+            catch { }
+
+            if (token != _previewToken)
+            {
+                return;
+            }
+
+            PreviewLoading = false;
+            PreviewImage = bitmap;
+            ShowPreviewPlaceholder = bitmap == null;
+
+            if (bitmap != null) CachePreview(key, bitmap);
+        }
+
+        private void CachePreview(string key, Bitmap bitmap)
+        {
+            _previewCache[key] = bitmap;
+            _previewOrder.Add(key);
+
+            const int limit = 80;
+            while (_previewOrder.Count > limit)
+            {
+                string oldest = _previewOrder[0];
+                _previewOrder.RemoveAt(0);
+
+                Bitmap stale;
+                if (_previewCache.TryGetValue(oldest, out stale) && stale != PreviewImage)
+                {
+                    _previewCache.Remove(oldest);
+                    try { stale.Dispose(); } catch { }
+                }
+            }
         }
 
         [RelayCommand]
@@ -204,6 +324,26 @@ namespace FS22ModSorter.ViewModels
         public void SetStatus(string message)
         {
             StatusText = message;
+        }
+
+        public void NotifyModStateChanged(ModEntry model)
+        {
+            if (SelectedMod != null && ReferenceEquals(SelectedMod.Model, model))
+            {
+                PreviewMeta = BuildMeta(model);
+            }
+        }
+
+        private static string BuildMeta(ModEntry model)
+        {
+            return string.Join("  ·  ",
+                new[] { model.Author,
+                        string.IsNullOrWhiteSpace(model.Version) ? null : "v" + model.Version,
+                        model.SizeText,
+                        model.CategoryLabel,
+                        model.InSave ? "in save" : null,
+                        model.Enabled ? null : "disabled" }
+                    .Where(s => !string.IsNullOrWhiteSpace(s)));
         }
 
         [RelayCommand]

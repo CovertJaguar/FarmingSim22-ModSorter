@@ -32,6 +32,12 @@ namespace FS22ModSorter
                 return;
             }
 
+            if (args.Any(a => string.Equals(a, "--image", StringComparison.OrdinalIgnoreCase)))
+            {
+                ConsoleRunner.RunImageTest(args);
+                return;
+            }
+
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
 

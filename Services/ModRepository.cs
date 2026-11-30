@@ -47,7 +47,7 @@ namespace FS22ModSorter
         {
             Directory.CreateDirectory(DisabledDir);
 
-            string cachePath = Path.Combine(AppContext.BaseDirectory, "mods_index.json");
+            string cachePath = Path.Combine(AppContext.BaseDirectory, "mods_index_v3.json");
             var cache = new Dictionary<string, ModEntry>(StringComparer.OrdinalIgnoreCase);
             if (!force && File.Exists(cachePath))
             {
@@ -163,6 +163,8 @@ namespace FS22ModSorter
                     var desc = zip.GetEntry("modDesc.xml");
                     if (desc != null) ReadModDesc(desc, entry);
 
+                    string storeImage = null;
+
                     bool hasMap = zip.Entries.Any(e =>
                         e.FullName.Equals("maps/map.xml", StringComparison.OrdinalIgnoreCase) ||
                         e.FullName.Equals("map.xml", StringComparison.OrdinalIgnoreCase));
@@ -171,6 +173,8 @@ namespace FS22ModSorter
                     {
                         entry.Kind = "map";
                         entry.Categories.Add("map");
+                        entry.ImageEntry = ResolveImage(zip, entry.ImageEntry);
+                        if (entry.ImageEntry == null) entry.ImageEntry = FindFirstImage(zip, "preview", "icon", "map");
                         return entry;
                     }
 
@@ -190,6 +194,12 @@ namespace FS22ModSorter
 
                         xmlsRead++;
 
+                        if (storeImage == null)
+                        {
+                            var imageMatch = System.Text.RegularExpressions.Regex.Match(text, "<image>([^<]+)</image>");
+                            if (imageMatch.Success) storeImage = imageMatch.Groups[1].Value.Trim();
+                        }
+
                         foreach (System.Text.RegularExpressions.Match m in
                                  System.Text.RegularExpressions.Regex.Matches(text, "<category>([^<]+)</category>"))
                         {
@@ -200,6 +210,11 @@ namespace FS22ModSorter
                         if (text.IndexOf("<vehicle", StringComparison.OrdinalIgnoreCase) >= 0) entry.Kind = "vehicle";
                         else if (text.IndexOf("<placeable", StringComparison.OrdinalIgnoreCase) >= 0) entry.Kind = "placeable";
                     }
+
+                    string iconCandidate = entry.ImageEntry;
+                    entry.ImageEntry = ResolveImage(zip, storeImage);
+                    if (entry.ImageEntry == null) entry.ImageEntry = ResolveImage(zip, iconCandidate);
+                    if (entry.ImageEntry == null) entry.ImageEntry = FindFirstImage(zip, "store", "icon", "modicon");
 
                     foreach (var c in categories) entry.Categories.Add(c);
                     if (entry.Categories.Count == 0) entry.Categories.Add(entry.Kind);
@@ -232,8 +247,77 @@ namespace FS22ModSorter
 
                 string version = FirstText(doc, "/modDesc/version");
                 if (!string.IsNullOrWhiteSpace(version)) entry.Version = version.Trim();
+
+                string description = FirstText(doc, "/modDesc/description/en");
+                if (string.IsNullOrWhiteSpace(description)) description = FirstText(doc, "/modDesc/description");
+                if (!string.IsNullOrWhiteSpace(description))
+                {
+                    description = description.Trim();
+                    if (description.Length > 4000) description = description.Substring(0, 4000) + "…";
+                    entry.Description = description;
+                }
+
+                string icon = FirstText(doc, "/modDesc/iconFilename");
+                if (!string.IsNullOrWhiteSpace(icon)) entry.ImageEntry = icon.Trim();
             }
             catch { }
+        }
+
+        private static string ResolveImage(ZipArchive zip, string candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) return null;
+            if (candidate.StartsWith("$", StringComparison.Ordinal)) return null;
+
+            string name = candidate.Replace('\\', '/').Trim();
+            while (name.StartsWith("./", StringComparison.Ordinal)) name = name.Substring(2);
+            name = name.TrimStart('/');
+
+            var entry = FindEntry(zip, name);
+            if (entry != null) return entry.FullName;
+
+            // Mods often declare a .png icon while shipping the same image as .dds (or vice versa).
+            string swapped = null;
+            string ext = Path.GetExtension(name).ToLowerInvariant();
+            if (ext == ".png") swapped = Path.ChangeExtension(name, ".dds");
+            else if (ext == ".dds") swapped = Path.ChangeExtension(name, ".png");
+            else if (ext == ".jpg" || ext == ".jpeg") swapped = Path.ChangeExtension(name, ".dds");
+
+            if (swapped != null)
+            {
+                entry = FindEntry(zip, swapped);
+                if (entry != null) return entry.FullName;
+            }
+
+            return null;
+        }
+
+        private static ZipArchiveEntry FindEntry(ZipArchive zip, string name)
+        {
+            return zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// Last-resort image lookup: any root-level image whose name starts with one of the
+        /// given prefixes, shortest name first (so "store.dds" beats "store_bucketJD1.dds").
+        /// </summary>
+        private static string FindFirstImage(ZipArchive zip, params string[] prefixes)
+        {
+            foreach (string prefix in prefixes)
+            {
+                var match = zip.Entries
+                    .Where(e => e.FullName.IndexOf('/') < 0)
+                    .Where(e => e.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    .Where(e => e.FullName.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) ||
+                                e.FullName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+                                e.FullName.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(e => e.FullName.Length)
+                    .ThenBy(e => e.FullName, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault();
+
+                if (match != null) return match.FullName;
+            }
+
+            return null;
         }
 
         private static string FirstText(XmlDocument doc, string xpath)
