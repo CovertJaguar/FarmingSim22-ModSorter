@@ -1,0 +1,448 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace FS22ModSorter.ViewModels
+{
+    public partial class MainWindowViewModel : ObservableObject
+    {
+        public const string AllCategories = "All categories";
+
+        private readonly ModRepository _repository = new ModRepository();
+        private string _profileDir;
+        private AppSettings _settings;
+        private List<ModEntry> _all = new List<ModEntry>();
+        private List<ModProfile> _profiles = new List<ModProfile>();
+
+        public AppSettings Settings { get { return _settings; } }
+        public Func<Task<AppSettings>> SettingsDialog { get; set; }
+
+        public ObservableCollection<string> Profiles { get; } = new ObservableCollection<string>();
+
+        [ObservableProperty]
+        private string _profileName = string.Empty;
+
+        [ObservableProperty]
+        private string _selectedProfileName;
+
+        public ObservableCollection<ModItemViewModel> Mods { get; } = new ObservableCollection<ModItemViewModel>();
+        public ObservableCollection<string> Categories { get; } = new ObservableCollection<string>();
+        public ObservableCollection<SaveInfo> Saves { get; } = new ObservableCollection<SaveInfo>();
+
+        public string[] SortOptions { get; } = { "Title", "Category", "Save first", "Enabled first", "Disabled first", "Size" };
+
+        [ObservableProperty]
+        private string _searchText = string.Empty;
+
+        [ObservableProperty]
+        private string _selectedCategory = AllCategories;
+
+        [ObservableProperty]
+        private string _selectedSort = "Title";
+
+        [ObservableProperty]
+        private string _statusText = "Starting...";
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(MatchSaveCommand))]
+        private bool _isBusy;
+
+        [ObservableProperty]
+        private bool _onlyInSave;
+
+        [ObservableProperty]
+        private bool _hideGiants;
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(MatchSaveCommand))]
+        private bool _allowMatch;
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(MatchSaveCommand))]
+        private SaveInfo _selectedSave;
+
+        public MainWindowViewModel()
+        {
+            _settings = AppSettings.Load();
+            _profiles = ProfileStore.Load();
+
+            ApplyPaths();
+            RefreshSaves();
+            RefreshProfileNames();
+
+            _ = LoadAsync(false, true);
+        }
+
+        private void RefreshProfileNames()
+        {
+            Profiles.Clear();
+            foreach (var profile in _profiles.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                Profiles.Add(profile.Name);
+            }
+        }
+
+        private void ApplyPaths()
+        {
+            _repository.Configure(_settings.ModsFolder, _settings.DisabledModsFolder);
+            _profileDir = _settings.GameFolder;
+        }
+
+        private void RefreshSaves()
+        {
+            Saves.Clear();
+            foreach (var save in SaveImporter.Discover(_profileDir))
+            {
+                Saves.Add(save);
+            }
+        }
+
+        [RelayCommand]
+        private async Task OpenSettings()
+        {
+            if (SettingsDialog == null) return;
+
+            var result = await SettingsDialog();
+            if (result == null) return;
+
+            _settings = result;
+            _settings.Save();
+            ApplyPaths();
+            RefreshSaves();
+
+            await LoadAsync(true, false);
+            StatusText = "Settings saved — scanning " + _settings.ModsFolder;
+        }
+
+        partial void OnSearchTextChanged(string value) { ApplyFilter(); }
+
+        partial void OnSelectedCategoryChanged(string value) { ApplyFilter(); }
+
+        partial void OnSelectedSortChanged(string value) { ApplyFilter(); }
+
+        partial void OnOnlyInSaveChanged(bool value) { ApplyFilter(); }
+
+        partial void OnHideGiantsChanged(bool value) { ApplyFilter(); }
+
+        partial void OnSelectedSaveChanged(SaveInfo value)
+        {
+            if (OnlyInSave) ApplyFilter();
+        }
+
+        [RelayCommand]
+        private async Task Rescan()
+        {
+            await LoadAsync(true, false);
+        }
+
+        [RelayCommand]
+        private void ImportSave()
+        {
+            if (SelectedSave == null)
+            {
+                StatusText = "Choose a save first.";
+                return;
+            }
+
+            int found = 0;
+            foreach (var mod in _all)
+            {
+                string name = Path.GetFileNameWithoutExtension(mod.FileName);
+                mod.InSave = SelectedSave.ModNames.Contains(name);
+                if (mod.InSave) found++;
+            }
+
+            ApplyFilter();
+            StatusText = string.Format("Save \"{0}\": {1} mods listed, {2} found in your mod folders.",
+                SelectedSave.Name, SelectedSave.ModCount, found);
+        }
+
+        private bool CanMatchSave()
+        {
+            return AllowMatch && SelectedSave != null && !IsBusy;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanMatchSave))]
+        private void MatchSave()
+        {
+            if (_repository.GameRunning)
+            {
+                StatusText = "Close Farming Simulator first — FS22 is running and mods cannot be moved.";
+                return;
+            }
+
+            int enabled = 0, disabled = 0, failed = 0;
+
+            foreach (var mod in _all)
+            {
+                if (mod.InSave == mod.Enabled) continue;
+
+                string message;
+                if (_repository.TryMove(mod, mod.InSave, out message))
+                {
+                    if (mod.InSave) enabled++; else disabled++;
+                }
+                else
+                {
+                    failed++;
+                }
+            }
+
+            ApplyFilter();
+            StatusText = string.Format("Matched save \"{0}\": enabled {1}, disabled {2}{3}.",
+                SelectedSave != null ? SelectedSave.Name : "?",
+                enabled, disabled,
+                failed > 0 ? ", " + failed + " failed" : "");
+        }
+
+        public void SetStatus(string message)
+        {
+            StatusText = message;
+        }
+
+        [RelayCommand]
+        private void EnableGiants()
+        {
+            SetGiants(true);
+        }
+
+        [RelayCommand]
+        private void DisableGiants()
+        {
+            SetGiants(false);
+        }
+
+        [RelayCommand]
+        private void SaveProfile()
+        {
+            string name = (ProfileName ?? string.Empty).Trim();
+            if (name.Length == 0)
+            {
+                StatusText = "Type a profile name first.";
+                return;
+            }
+
+            var files = _all.Where(m => m.Enabled)
+                            .Select(m => m.FileName)
+                            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                            .ToList();
+
+            var existing = _profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (existing == null)
+            {
+                existing = new ModProfile { Name = name };
+                _profiles.Add(existing);
+            }
+
+            existing.Files = files;
+            existing.SavedUtc = DateTime.UtcNow.ToString("o");
+
+            ProfileStore.Save(_profiles);
+            RefreshProfileNames();
+            SelectedProfileName = existing.Name;
+            StatusText = string.Format("Saved profile \"{0}\" with {1} enabled mods.", existing.Name, files.Count);
+        }
+
+        [RelayCommand]
+        private void LoadProfile()
+        {
+            if (string.IsNullOrEmpty(SelectedProfileName))
+            {
+                StatusText = "Choose a profile first.";
+                return;
+            }
+
+            var profile = _profiles.FirstOrDefault(p => string.Equals(p.Name, SelectedProfileName, StringComparison.OrdinalIgnoreCase));
+            if (profile == null)
+            {
+                StatusText = "Profile not found.";
+                return;
+            }
+
+            ApplyModSet(new HashSet<string>(profile.Files, StringComparer.OrdinalIgnoreCase), "profile \"" + profile.Name + "\"");
+        }
+
+        [RelayCommand]
+        private void DeleteProfile()
+        {
+            if (string.IsNullOrEmpty(SelectedProfileName))
+            {
+                StatusText = "Choose a profile first.";
+                return;
+            }
+
+            var profile = _profiles.FirstOrDefault(p => string.Equals(p.Name, SelectedProfileName, StringComparison.OrdinalIgnoreCase));
+            if (profile == null) return;
+
+            _profiles.Remove(profile);
+            ProfileStore.Save(_profiles);
+            RefreshProfileNames();
+            SelectedProfileName = null;
+            StatusText = "Deleted profile \"" + profile.Name + "\".";
+        }
+
+        private void ApplyModSet(HashSet<string> files, string label)
+        {
+            if (_repository.GameRunning)
+            {
+                StatusText = "Close Farming Simulator first — FS22 is running and mods cannot be moved.";
+                return;
+            }
+
+            int enabled = 0, disabled = 0, failed = 0;
+
+            foreach (var mod in _all)
+            {
+                bool desired = files.Contains(mod.FileName);
+                if (desired == mod.Enabled) continue;
+
+                string message;
+                if (_repository.TryMove(mod, desired, out message))
+                {
+                    if (desired) enabled++; else disabled++;
+                }
+                else
+                {
+                    failed++;
+                }
+            }
+
+            int present = _all.Count(m => files.Contains(m.FileName));
+            int missing = files.Count - present;
+
+            ApplyFilter();
+            StatusText = string.Format("Loaded {0}: enabled {1}, disabled {2}{3}{4}.",
+                label, enabled, disabled,
+                missing > 0 ? ", " + missing + " missing" : string.Empty,
+                failed > 0 ? ", " + failed + " failed" : string.Empty);
+        }
+
+        private void SetGiants(bool enable)
+        {
+            if (_repository.GameRunning)
+            {
+                StatusText = "Close Farming Simulator first — FS22 is running and mods cannot be moved.";
+                return;
+            }
+
+            int changed = 0, failed = 0;
+            foreach (var mod in _all.Where(m => m.IsGiants && m.Enabled != enable).ToList())
+            {
+                string message;
+                if (_repository.TryMove(mod, enable, out message)) changed++;
+                else failed++;
+            }
+
+            ApplyFilter();
+            StatusText = string.Format("{0} {1} GIANTS mod(s){2}.",
+                enable ? "Enabled" : "Disabled", changed,
+                failed > 0 ? ", " + failed + " failed" : "");
+        }
+
+        public bool TrySetEnabled(ModEntry entry, bool enable, out string message)
+        {
+            return _repository.TryMove(entry, enable, out message);
+        }
+
+        private async Task LoadAsync(bool force, bool initial)
+        {
+            IsBusy = true;
+            StatusText = initial ? "Scanning mods folder..." : "Rescanning mods folder...";
+
+            bool fromCache = false;
+            List<ModEntry> mods = null;
+
+            await Task.Run(() =>
+            {
+                mods = _repository.LoadOrScan(out fromCache, text =>
+                {
+                    Dispatcher.UIThread.Post(() => StatusText = text);
+                }, force);
+            });
+
+            _all = mods ?? new List<ModEntry>();
+
+            Categories.Clear();
+            Categories.Add(AllCategories);
+            foreach (var category in _all.SelectMany(m => m.Categories ?? new List<string>())
+                                         .Where(c => !string.IsNullOrWhiteSpace(c))
+                                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                                         .OrderBy(c => c, StringComparer.OrdinalIgnoreCase))
+            {
+                Categories.Add(category);
+            }
+
+            SelectedCategory = AllCategories;
+            ApplyFilter();
+
+            IsBusy = false;
+            StatusText = string.Format("{0} mods ({1} enabled, {2} disabled) — {3}",
+                _all.Count, _all.Count(m => m.Enabled), _all.Count(m => !m.Enabled),
+                fromCache ? "loaded from cache" : "scanned");
+        }
+
+        private void ApplyFilter()
+        {
+            IEnumerable<ModEntry> query = _all;
+
+            if (!string.IsNullOrWhiteSpace(SearchText))
+            {
+                string needle = SearchText.Trim().ToLowerInvariant();
+                query = query.Where(m => m.SearchBlob.Contains(needle));
+            }
+
+            if (!string.IsNullOrEmpty(SelectedCategory) && SelectedCategory != AllCategories)
+            {
+                query = query.Where(m => (m.Categories ?? new List<string>())
+                    .Any(c => string.Equals(c, SelectedCategory, StringComparison.OrdinalIgnoreCase)));
+            }
+
+            if (OnlyInSave && SelectedSave != null)
+            {
+                query = query.Where(m => m.InSave);
+            }
+
+            if (HideGiants)
+            {
+                query = query.Where(m => !m.IsGiants);
+            }
+
+            switch (SelectedSort)
+            {
+                case "Category":
+                    query = query.OrderBy(m => m.CategoryLabel, StringComparer.OrdinalIgnoreCase)
+                                 .ThenBy(m => m.Title, StringComparer.OrdinalIgnoreCase);
+                    break;
+                case "Save first":
+                    query = query.OrderByDescending(m => m.InSave).ThenBy(m => m.Title, StringComparer.OrdinalIgnoreCase);
+                    break;
+                case "Enabled first":
+                    query = query.OrderByDescending(m => m.Enabled).ThenBy(m => m.Title, StringComparer.OrdinalIgnoreCase);
+                    break;
+                case "Disabled first":
+                    query = query.OrderBy(m => m.Enabled).ThenBy(m => m.Title, StringComparer.OrdinalIgnoreCase);
+                    break;
+                case "Size":
+                    query = query.OrderByDescending(m => m.SizeBytes);
+                    break;
+                default:
+                    query = query.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase);
+                    break;
+            }
+
+            Mods.Clear();
+            foreach (var mod in query)
+            {
+                Mods.Add(new ModItemViewModel(mod, this));
+            }
+
+            StatusText = string.Format("Showing {0} of {1} mods", Mods.Count, _all.Count);
+        }
+    }
+}

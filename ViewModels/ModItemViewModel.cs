@@ -1,0 +1,42 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace FS22ModSorter.ViewModels
+{
+    public partial class ModItemViewModel : ObservableObject
+    {
+        private readonly ModEntry _model;
+        private readonly MainWindowViewModel _owner;
+        private bool _updating;
+
+        public ModItemViewModel(ModEntry model, MainWindowViewModel owner)
+        {
+            _model = model;
+            _owner = owner;
+        }
+
+        public ModEntry Model { get { return _model; } }
+        public string Title { get { return _model.Title; } }
+        public string Subtitle { get { return _model.Subtitle; } }
+        public string CategoryLabel { get { return _model.CategoryLabel; } }
+        public string FileName { get { return _model.FileName; } }
+        public bool InSave { get { return _model.InSave; } }
+
+        public bool IsEnabled
+        {
+            get { return _model.Enabled; }
+            set
+            {
+                if (_updating || value == _model.Enabled) return;
+
+                _updating = true;
+                string message;
+                _owner.TrySetEnabled(_model, value, out message);
+                _updating = false;
+
+                _owner.SetStatus(message);
+                OnPropertyChanged(nameof(IsEnabled));
+                OnPropertyChanged(nameof(Subtitle));
+            }
+        }
+    }
+}
