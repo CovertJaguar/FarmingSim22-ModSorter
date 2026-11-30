@@ -128,21 +128,52 @@ namespace FS22ModSorter
             try
             {
                 string targetDir = enable ? ModsDir : DisabledDir;
+                string otherDir = enable ? DisabledDir : ModsDir;
                 Directory.CreateDirectory(targetDir);
+
                 string target = Path.Combine(targetDir, entry.FileName);
+                string other = Path.Combine(otherDir, entry.FileName);
 
-                if (!string.Equals(entry.FilePath, target, StringComparison.OrdinalIgnoreCase))
+                // Resolve against the disk instead of trusting the cached path. A second
+                // window (or a fast double toggle) may already have moved the zip, which
+                // used to leave the model pointing at a file that no longer existed.
+                bool atTarget = File.Exists(target);
+                bool atOther = File.Exists(other);
+
+                if (atTarget && atOther)
                 {
-                    if (File.Exists(target))
-                    {
-                        message = "Cannot move: " + entry.FileName + " already exists in " + targetDir;
-                        return false;
-                    }
-
-                    File.Move(entry.FilePath, target);
-                    entry.FilePath = target;
+                    message = "Cannot move: " + entry.FileName + " exists in both mods and the disabled folder.";
+                    return false;
                 }
 
+                if (atTarget)
+                {
+                    entry.FilePath = target;
+                    entry.Enabled = enable;
+                    message = entry.FileName + " is already " + (enable ? "enabled" : "disabled") + " — state refreshed.";
+                    return true;
+                }
+
+                if (!atOther && !string.IsNullOrEmpty(entry.FilePath) && File.Exists(entry.FilePath))
+                {
+                    other = entry.FilePath;
+                    atOther = true;
+                }
+
+                if (!atOther)
+                {
+                    message = "Cannot move " + entry.FileName + ": the zip is in neither mods nor the disabled folder. Rescan.";
+                    return false;
+                }
+
+                if (File.Exists(target))
+                {
+                    message = "Cannot move: " + entry.FileName + " already exists in " + targetDir;
+                    return false;
+                }
+
+                File.Move(other, target);
+                entry.FilePath = target;
                 entry.Enabled = enable;
                 message = (enable ? "Enabled " : "Disabled ") + entry.FileName +
                           (enable ? " — now in mods" : " — moved to mods_disabled");

@@ -24,6 +24,7 @@ namespace FS22ModSorter.ViewModels
         private readonly List<string> _previewOrder = new List<string>();
         private int _previewToken;
         private bool _disablePromptOpen;
+        private readonly DispatcherTimer _refreshTimer;
 
         public AppSettings Settings { get { return _settings; } }
         public Func<Task<AppSettings>> SettingsDialog { get; set; }
@@ -128,6 +129,13 @@ namespace FS22ModSorter.ViewModels
         {
             _settings = AppSettings.Load();
             _profiles = ProfileStore.Load();
+
+            _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            _refreshTimer.Tick += delegate
+            {
+                _refreshTimer.Stop();
+                Refresh();
+            };
 
             ApplyPaths();
             RefreshSaves();
@@ -330,7 +338,7 @@ namespace FS22ModSorter.ViewModels
             _previewCache[key] = bitmap;
             _previewOrder.Add(key);
 
-            const int limit = 80;
+            const int limit = 48;
             while (_previewOrder.Count > limit)
             {
                 string oldest = _previewOrder[0];
@@ -420,6 +428,27 @@ namespace FS22ModSorter.ViewModels
         public void RefreshListSummary()
         {
             UpdateListSummary();
+        }
+
+        /// <summary>
+        /// Re-sorts after a checkbox toggle, but only for sorts that depend on the enabled
+        /// state. Rebuilding immediately inside the click event made rows jump under the
+        /// cursor and could make a fast second click act on a different mod.
+        /// </summary>
+        public void RefreshAfterToggle()
+        {
+            if (SelectedSort == "Enabled first" || SelectedSort == "Disabled first")
+            {
+                _refreshTimer.Stop();
+                _refreshTimer.Start();
+            }
+        }
+
+        /// <summary>Reloads both folders from disk after a move reported a state mismatch.</summary>
+        public void RequestRescan()
+        {
+            if (IsBusy) return;
+            _ = LoadAsync(true, false);
         }
 
         public void NotifyModStateChanged(ModEntry model)
@@ -851,7 +880,18 @@ namespace FS22ModSorter.ViewModels
                 else failed++;
             }
 
-            Refresh();
+            // Do not rebuild the list inside the checkbox event: doing that moved rows
+            // under the cursor and made a second click act on the wrong row. Update this
+            // item in place and re-sort later if the sort depends on the enabled state.
+            item.RefreshEnabledVisual();
+            RefreshListSummary();
+            NotifyModStateChanged(mod);
+            RefreshAfterToggle();
+
+            if (failed > 0)
+            {
+                RequestRescan();
+            }
 
             var extras = new List<string>();
             if (dependents.Count > 0) extras.Add(dependents.Count + " dependent");

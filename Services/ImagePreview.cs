@@ -51,7 +51,7 @@ namespace FS22ModSorter
                 int width, height;
                 if (!DdsDecoder.TryDecode(data, out rgba, out width, out height)) return null;
 
-                int max = 1024;
+                int max = 512;
                 if (width > max || height > max)
                 {
                     double scale = Math.Min((double)max / width, (double)max / height);
@@ -71,7 +71,7 @@ namespace FS22ModSorter
                 {
                     using (var stream = new MemoryStream(data))
                     {
-                        return new Bitmap(stream);
+                        return ScaleIfNeeded(new Bitmap(stream), 512);
                     }
                 }
                 catch
@@ -92,13 +92,30 @@ namespace FS22ModSorter
             {
                 using (var stream = new MemoryStream(data))
                 {
-                    return new Bitmap(stream);
+                    return ScaleIfNeeded(new Bitmap(stream), 512);
                 }
             }
             catch
             {
                 return null;
             }
+        }
+
+        private static Bitmap ScaleIfNeeded(Bitmap bitmap, int max)
+        {
+            int width = bitmap.PixelSize.Width;
+            int height = bitmap.PixelSize.Height;
+
+            if (width <= max && height <= max) return bitmap;
+
+            double scale = Math.Min((double)max / width, (double)max / height);
+            int newWidth = Math.Max(1, (int)(width * scale));
+            int newHeight = Math.Max(1, (int)(height * scale));
+
+            Bitmap scaled = bitmap.CreateScaledBitmap(new PixelSize(newWidth, newHeight),
+                                                       BitmapInterpolationMode.HighQuality);
+            bitmap.Dispose();
+            return scaled;
         }
 
         private static Bitmap FromRgba(byte[] rgba, int width, int height)

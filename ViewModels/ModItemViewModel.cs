@@ -7,6 +7,11 @@ namespace FS22ModSorter.ViewModels
         private readonly ModEntry _model;
         private readonly MainWindowViewModel _owner;
         private bool _updating;
+        private System.DateTime _lastToggleUtc;
+
+        // A rapid second click on the checkbox would otherwise undo the first action
+        // (or land on a row that moved); within this window the first click wins.
+        private static readonly System.TimeSpan ToggleDebounce = System.TimeSpan.FromMilliseconds(450);
 
         public ModItemViewModel(ModEntry model, MainWindowViewModel owner)
         {
@@ -28,6 +33,15 @@ namespace FS22ModSorter.ViewModels
             {
                 if (_updating || value == _model.Enabled) return;
 
+                if ((System.DateTime.UtcNow - _lastToggleUtc) < ToggleDebounce)
+                {
+                    // Ignore the trailing click of a double-click and put the box back.
+                    RefreshEnabledVisual();
+                    return;
+                }
+
+                _lastToggleUtc = System.DateTime.UtcNow;
+
                 if (!value)
                 {
                     // Disabling may affect dependent mods; the owner prompts and performs the move.
@@ -37,12 +51,19 @@ namespace FS22ModSorter.ViewModels
 
                 _updating = true;
                 string message;
-                _owner.TrySetEnabled(_model, true, out message);
+                bool moved = _owner.TrySetEnabled(_model, true, out message);
                 _updating = false;
+
+                if (!moved)
+                {
+                    RefreshEnabledVisual();
+                    _owner.RequestRescan();
+                }
 
                 _owner.SetStatus(message);
                 _owner.NotifyModStateChanged(_model);
                 _owner.RefreshListSummary();
+                _owner.RefreshAfterToggle();
                 OnPropertyChanged(nameof(IsEnabled));
                 OnPropertyChanged(nameof(Subtitle));
             }
