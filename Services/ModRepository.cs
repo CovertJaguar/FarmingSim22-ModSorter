@@ -47,7 +47,7 @@ namespace FS22ModSorter
         {
             Directory.CreateDirectory(DisabledDir);
 
-            string cachePath = Path.Combine(AppContext.BaseDirectory, "mods_index_v5.json");
+            string cachePath = Path.Combine(AppContext.BaseDirectory, "mods_index_v6.json");
             var cache = new Dictionary<string, ModEntry>(StringComparer.OrdinalIgnoreCase);
             if (!force && File.Exists(cachePath))
             {
@@ -200,7 +200,7 @@ namespace FS22ModSorter
                     foreach (var e in zip.Entries)
                     {
                         if (xmlsRead >= 10) break;
-                        if (e.Length <= 0 || e.Length > 250000) continue;
+                        if (e.Length <= 0 || e.Length > 4000000) continue;
                         if (!e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) continue;
                         if (e.FullName.Equals("modDesc.xml", StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -227,10 +227,13 @@ namespace FS22ModSorter
                         else if (text.IndexOf("<placeable", StringComparison.OrdinalIgnoreCase) >= 0) entry.Kind = "placeable";
                     }
 
+                    // The mod's declared icon (modDesc <iconFilename>) is what FS22 shows in the
+                    // mod list, so it is the most reliable representative image. Store images are
+                    // only a fallback: packs often expose an arbitrary sub-item first (e.g. a pallet).
                     string iconCandidate = entry.ImageEntry;
-                    entry.ImageEntry = ResolveImage(zip, storeImage);
-                    if (entry.ImageEntry == null) entry.ImageEntry = ResolveImage(zip, iconCandidate);
-                    if (entry.ImageEntry == null) entry.ImageEntry = FindFirstImage(zip, "store", "icon", "modicon");
+                    entry.ImageEntry = ResolveImage(zip, iconCandidate);
+                    if (entry.ImageEntry == null) entry.ImageEntry = ResolveImage(zip, storeImage);
+                    if (entry.ImageEntry == null) entry.ImageEntry = FindFirstImage(zip, "icon", "modicon", "store");
 
                     foreach (var c in categories) entry.Categories.Add(c);
                     if (entry.Categories.Count == 0) entry.Categories.Add(entry.Kind);

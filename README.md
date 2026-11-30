@@ -12,8 +12,9 @@ their zips in and out of the game's `mods` folder.
   (tractors, trailers, sheds, productionPoints, …), plus map/script detection
 - Fast: ~1000 mods indexed in about a second; cached next to the executable
 - Search, category filter, sorting (title, category, size, enabled state, save membership)
-- **Preview pane**: the mod's shop image (or mod icon) plus its `modDesc.xml` description
-  for the selected row; DDS images (BC1–BC7) are decoded in-process, no external tools
+- **Preview pane**: the mod's own icon (`modDesc.xml` → `<iconFilename>`, falling back to a shop
+  image) plus its `modDesc.xml` description for the selected row; DDS images (BC1–BC7) are
+  decoded in-process, no external tools
 - Checkbox enable/disable: moves zips between the two folders (no deletion)
 - **Import a save** (`careerSavegame.xml`) and show which mods it uses, with a
   `Match save` action that enables exactly those
