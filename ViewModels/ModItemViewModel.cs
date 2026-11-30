@@ -51,6 +51,14 @@ namespace FS22ModSorter.ViewModels
         /// <summary>Restores the checkbox after a cancelled prompt.</summary>
         public void RefreshEnabledVisual()
         {
+            // The TwoWay binding cached "true" before the user unticked it and will not push the
+            // unchanged value back. Flip the model flag momentarily so the binding sees a change.
+            bool enabled = _model.Enabled;
+
+            _model.Enabled = !enabled;
+            OnPropertyChanged(nameof(IsEnabled));
+
+            _model.Enabled = enabled;
             OnPropertyChanged(nameof(IsEnabled));
             OnPropertyChanged(nameof(Subtitle));
         }
