@@ -47,7 +47,7 @@ namespace FS22ModSorter
         {
             Directory.CreateDirectory(DisabledDir);
 
-            string cachePath = Path.Combine(AppContext.BaseDirectory, "mods_index_v3.json");
+            string cachePath = Path.Combine(AppContext.BaseDirectory, "mods_index_v5.json");
             var cache = new Dictionary<string, ModEntry>(StringComparer.OrdinalIgnoreCase);
             if (!force && File.Exists(cachePath))
             {
@@ -178,9 +178,12 @@ namespace FS22ModSorter
 
                     string storeImage = null;
 
-                    bool hasMap = zip.Entries.Any(e =>
-                        e.FullName.Equals("maps/map.xml", StringComparison.OrdinalIgnoreCase) ||
-                        e.FullName.Equals("map.xml", StringComparison.OrdinalIgnoreCase));
+                    // A map declares <maps><map .../></maps> in modDesc.xml, which is authoritative.
+                    // The map.xml location varies between maps (maps/map.xml, maps/map/map.xml, ...).
+                    bool hasMap = string.Equals(entry.Kind, "map", StringComparison.OrdinalIgnoreCase) ||
+                                  zip.Entries.Any(e =>
+                                      e.FullName.Equals("maps/map.xml", StringComparison.OrdinalIgnoreCase) ||
+                                      e.FullName.Equals("map.xml", StringComparison.OrdinalIgnoreCase));
 
                     if (hasMap)
                     {
@@ -249,7 +252,18 @@ namespace FS22ModSorter
                 if (string.IsNullOrEmpty(text)) return;
 
                 var doc = new XmlDocument();
-                doc.LoadXml(text);
+                try
+                {
+                    doc.LoadXml(text);
+                }
+                catch (XmlException)
+                {
+                    // Some mods declare <?xml version="1.1"?>. The XML parser only accepts 1.0,
+                    // and these files do not actually use 1.1-only features.
+                    string downgraded = System.Text.RegularExpressions.Regex.Replace(
+                        text, "<\\?xml\\s+version\\s*=\\s*\"1\\.1\"", "<?xml version=\"1.0\"");
+                    doc.LoadXml(downgraded);
+                }
 
                 string title = FirstText(doc, "/modDesc/title/en");
                 if (string.IsNullOrWhiteSpace(title)) title = FirstText(doc, "/modDesc/title");
@@ -272,6 +286,12 @@ namespace FS22ModSorter
 
                 string icon = FirstText(doc, "/modDesc/iconFilename");
                 if (!string.IsNullOrWhiteSpace(icon)) entry.ImageEntry = icon.Trim();
+
+                var mapsNode = doc.SelectSingleNode("/modDesc/maps");
+                if (mapsNode != null && mapsNode.SelectNodes("map") != null && mapsNode.SelectNodes("map").Count > 0)
+                {
+                    entry.Kind = "map";
+                }
             }
             catch { }
         }
